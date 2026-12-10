@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 
 from models import Actividad, Criterio, Nivel, Recurso, Rubrica, Frase
 from utils import docx_bytes, pdf_bytes, sanitize_filename, get_activity_code, feedback_to_moodle_html, generar_nombre_archivo
+from referencias import guardar_referencia, obtener_referencia, formatear_referencia
 
 
 def header() -> None:
@@ -62,6 +63,58 @@ def rubric_import_form() -> tuple[Rubrica, bool]:
     return Rubrica(nombre=nombre, contenido=contenido), submitted
 
 
+def _editor_referencias() -> None:
+    """Editor de los datos de referencia (autor, fecha, título, formato, plataforma) de cada recurso del catálogo."""
+    st.markdown("---")
+    st.markdown("#### 📚 Datos para las referencias de los recursos")
+    st.caption(
+        "Con estos datos Python construye la lista de referencias que se agrega después de tu firma "
+        "(Autor. (Fecha). Título [Formato]. Plataforma. URL) y la cita en texto que usa la IA. "
+        "Solo aparecen los recursos cuyo enlace se menciona en la retroalimentación."
+    )
+    try:
+        from database import DatabaseManager
+        recursos = DatabaseManager().list_recursos_globales()
+    except Exception as e:
+        st.warning(f"No se pudo cargar el catálogo de recursos: {e}")
+        return
+
+    if not recursos:
+        st.caption("Aún no hay recursos en el catálogo.")
+        return
+
+    opciones = {f"{r.titulo} [{r.tipo}] (id {r.id})": r for r in recursos}
+    seleccion = st.selectbox("Recurso a configurar", list(opciones.keys()), key="ref_editor_recurso")
+    rec = opciones[seleccion]
+    datos = obtener_referencia(rec.url) or {}
+    formato_defecto = datos.get("formato") or ("Vídeo" if (rec.tipo or "").lower() == "video" else "")
+
+    with st.form(f"form_ref_editor_{rec.id}"):
+        c1, c2 = st.columns(2)
+        autor = c1.text_input("Autor o canal", value=datos.get("autor", ""), key=f"ref_autor_{rec.id}", placeholder="Ej. Matemáticas EZZE PROFE")
+        fecha = c2.text_input("Fecha de publicación", value=datos.get("fecha", ""), key=f"ref_fecha_{rec.id}", placeholder="Ej. 2025, 23 marzo")
+        titulo = st.text_input("Título completo en la referencia", value=datos.get("titulo", ""), key=f"ref_titulo_{rec.id}", placeholder="Ej. ¿Qué son las RAZONES y PROPORCIONES?: conceptos básicos")
+        c3, c4 = st.columns(2)
+        formato = c3.text_input("Formato (entre corchetes)", value=formato_defecto, key=f"ref_formato_{rec.id}", placeholder="Ej. Vídeo")
+        plataforma = c4.text_input("Plataforma o sitio", value=datos.get("plataforma", "") or "YouTube", key=f"ref_plataforma_{rec.id}")
+        guardar = st.form_submit_button("💾 Guardar datos de referencia", type="primary")
+
+    if guardar:
+        if not autor.strip() or not titulo.strip():
+            st.error("El autor y el título son obligatorios para construir la referencia.")
+        else:
+            guardar_referencia(rec.url, autor, fecha, titulo, formato, plataforma)
+            st.success("Datos de referencia guardados.")
+            datos = obtener_referencia(rec.url) or {}
+
+    vista_previa = formatear_referencia(datos, rec.url) if datos else ""
+    if vista_previa:
+        st.caption("Vista previa de la referencia:")
+        st.text(vista_previa)
+    else:
+        st.caption("Este recurso aún no tiene datos de referencia completos.")
+
+
 def recurso_global_form() -> tuple[Recurso, bool]:
     with st.form("form_recurso_global"):
         titulo = st.text_input("Nombre / Título del recurso")
@@ -69,7 +122,25 @@ def recurso_global_form() -> tuple[Recurso, bool]:
         #tipo = st.selectbox("Tipo de recurso", ["Video", "Artículo", "Enlace", "PDF", "Otro"])
         url = st.text_input("URL del recurso")
         descripcion = st.text_area("Propósito de la actividad", height=60)
+
+        st.markdown("**📚 Datos para la referencia (opcional, se pueden editar después)**")
+        c1, c2 = st.columns(2)
+        ref_autor = c1.text_input("Autor o canal", key="ref_nuevo_autor", placeholder="Ej. Excel Total")
+        ref_fecha = c2.text_input("Fecha de publicación", key="ref_nuevo_fecha", placeholder="Ej. 2018, 22 junio")
+        ref_titulo = st.text_input("Título completo en la referencia", key="ref_nuevo_titulo", placeholder="Ej. Cómo calcular porcentajes en Excel")
+        c3, c4 = st.columns(2)
+        ref_formato = c3.text_input("Formato (entre corchetes)", value="Vídeo", key="ref_nuevo_formato")
+        ref_plataforma = c4.text_input("Plataforma o sitio", value="YouTube", key="ref_nuevo_plataforma")
+
         submitted = st.form_submit_button("Guardar en el catálogo")
+
+    if submitted and url.strip() and ref_autor.strip() and ref_titulo.strip():
+        try:
+            guardar_referencia(url, ref_autor, ref_fecha, ref_titulo, ref_formato, ref_plataforma)
+        except Exception as e:
+            st.warning(f"El recurso se guardará, pero no se pudieron guardar los datos de referencia: {e}")
+
+    _editor_referencias()
     return Recurso(titulo=titulo, tipo=tipo, url=url, descripcion=descripcion), submitted
 
 
