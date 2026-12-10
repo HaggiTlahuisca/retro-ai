@@ -64,8 +64,17 @@ def get_activity_code(name: str | None) -> str:
     return "Gen"
 
 
+def obtener_referencias_del_texto(text: str) -> list[str]:
+    """Referencias (construidas por Python) de los recursos cuyo enlace aparece en la retroalimentación."""
+    try:
+        from referencias import referencias_para_texto
+        return referencias_para_texto(text)
+    except Exception:
+        return []
+
+
 def feedback_to_moodle_html(text: str, nombre_asesor: str = "", id_asesor: str = "", grupo: str = "") -> str:
-    """Genera HTML con formato estricto y anexa la firma nativamente."""
+    """Genera HTML con formato estricto y anexa la firma y las referencias nativamente."""
     text = re.sub(r"^(Apreciable,\s*[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+[.:;])\s+(.+)$", r"\1\n\n\2", text, flags=re.MULTILINE | re.IGNORECASE)
     
     lines = [line.strip() for line in text.split("\n") if line.strip()]
@@ -77,7 +86,7 @@ def feedback_to_moodle_html(text: str, nombre_asesor: str = "", id_asesor: str =
         clean_line = line.replace("##", "").strip()
         lower_line = clean_line.lower().replace("**", "").replace("*", "").strip()
         
-        if lower_line.startswith("apreciable") or lower_line.startswith("criterio ") or lower_line in signature_lines:
+        if lower_line.startswith("apreciable") or lower_line in signature_lines:
             texto_limpio = clean_line.replace("**", "").replace("*", "")
             html_lines.append(f"<p><strong>{escape(texto_limpio)}</strong></p>")
             if lower_line.startswith("apreciable"):
@@ -101,6 +110,17 @@ def feedback_to_moodle_html(text: str, nombre_asesor: str = "", id_asesor: str =
             html_lines.append(f"<div><strong>{escape(id_asesor)}</strong></div>")
         if grupo:
             html_lines.append(f"<div><strong>{escape(grupo)}</strong></div>")
+
+    # Referencias construidas por Python, después de la firma
+    referencias = obtener_referencias_del_texto(text)
+    if referencias:
+        html_lines.append("<p> </p>")
+        html_lines.append("<p><strong>Referencias</strong></p>")
+        for ref in referencias:
+            safe_ref = escape(ref)
+            safe_ref = re.sub(r"(https?://[^\s]+)", r'<a href="\1">\1</a>', safe_ref)
+            html_lines.append("<p> </p>")
+            html_lines.append(f'<p><span style="font-size: 1rem;">{safe_ref}</span></p>')
 
     return "\n".join(html_lines)
 
@@ -161,6 +181,14 @@ def agregar_parrafo_firma(doc: Document, texto: str) -> Any:
     return p
 
 
+def agregar_parrafo_vacio(doc: Document) -> Any:
+    p = doc.add_paragraph()
+    p.paragraph_format.line_spacing = 1.0
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(0)
+    return p
+
+
 def add_formatted_line_to_doc(doc: Document, line: str) -> Any:
     stripped = line.strip()
 
@@ -185,12 +213,7 @@ def add_formatted_line_to_doc(doc: Document, line: str) -> Any:
     p.paragraph_format.space_after = Pt(0)
     p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
 
-    known_headings = [
-        "criterio cognitivo", "criterio actitudinal", "criterio comunicativo",
-        "criterio colaborativo", "criterio pensamiento crítico", "retroalimentación formativa"
-    ]
-
-    if lower_stripped in known_headings or lower_stripped.startswith("criterio ") or lower_stripped.startswith("apreciable"):
+    if lower_stripped.startswith("apreciable"):
         texto_limpio = stripped.replace("**", "").replace("*", "")
         run = p.add_run(texto_limpio)
         set_run_font(run, nombre="Arial", tamano=12, bold=True)
@@ -238,17 +261,22 @@ def docx_bytes(title: str, text: str, nombre_asesor: str = "", id_asesor: str = 
 
     # Inyección garantizada por Python para asegurar el formato sin espacios entre líneas
     if nombre_asesor:
-        p_vacio = doc.add_paragraph()
-        p_vacio.paragraph_format.line_spacing = 1.0
-        p_vacio.paragraph_format.space_before = Pt(0)
-        p_vacio.paragraph_format.space_after = Pt(0)
-        
+        agregar_parrafo_vacio(doc)
         agregar_parrafo_firma(doc, nombre_asesor)
         agregar_parrafo_firma(doc, "Asesor virtual")
         if id_asesor:
             agregar_parrafo_firma(doc, id_asesor)
         if grupo:
             agregar_parrafo_firma(doc, grupo)
+
+    # Referencias construidas por Python, después de la firma
+    referencias = obtener_referencias_del_texto(text)
+    if referencias:
+        agregar_parrafo_vacio(doc)
+        agregar_parrafo_firma(doc, "Referencias")
+        for ref in referencias:
+            agregar_parrafo_vacio(doc)
+            add_formatted_line_to_doc(doc, ref)
 
     buffer = io.BytesIO()
     doc.save(buffer)
@@ -286,14 +314,6 @@ def pdf_bytes(title: str, text: str) -> bytes:
     return buffer.getvalue()
 
 
-#def create_zip(archivos: list[tuple[str, bytes]]) -> bytes:
-#    buf = io.BytesIO()
-#    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-#        for nombre_archivo, data in archivos:
-#            zf.writestr(nombre_archivo, data)
-#    buf.seek(0)
-#    return buf.getvalue()
-
 def create_zip(archivos: list[tuple[str, bytes]]) -> bytes:
     buf = io.BytesIO()
     zona_local = ZoneInfo("America/Mexico_City")
@@ -318,10 +338,10 @@ def create_zip(archivos: list[tuple[str, bytes]]) -> bytes:
     buf.seek(0)
     return buf.getvalue()
 
+
 def export_json(data: dict[str, Any], filename_prefix: str = "export") -> Path:
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
     filepath = EXPORTS_DIR / f"{filename_prefix}_{now_slug()}.json"
     with open(filepath, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     return filepath
-    
