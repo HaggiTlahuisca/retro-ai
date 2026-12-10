@@ -8,6 +8,15 @@ from models import Actividad
 from validators import ValidationResult
 
 
+def _cita_en_texto(url: str) -> str:
+    """Cita parentética (Autor, año) tomada de los datos de referencia capturados en el sitio web."""
+    try:
+        from referencias import cita_en_texto
+        return cita_en_texto(url)
+    except Exception:
+        return ""
+
+
 class PromptBuilder:
     def __init__(
         self,
@@ -109,7 +118,13 @@ class _BasePrompt:
 
 
 class _NormalPrompt(_BasePrompt):
-    """Prompt exclusivo para actividades integradoras normales y proyectos."""
+    """Prompt exclusivo para actividades integradoras normales y proyectos.
+
+    Estructura narrativa unificada (sin encabezados de rúbrica) que cubre los ocho elementos del
+    Manual del asesor virtual (Tabla 10): saludo, introducción, fortalezas, áreas de mejora con
+    preguntas de reflexión, sugerencias, recursos educativos digitales, despedida y firma.
+    La firma y las referencias completas las agrega Python; la IA solo escribe la cita en texto.
+    """
     def build(self) -> str:
         sys_prompt = self.get_system_prompt()
         crit_str = self.get_criterios_formateados()
@@ -120,63 +135,93 @@ class _NormalPrompt(_BasePrompt):
         # Lógica de observaciones
         if self.pb.observaciones:
             if self.pb.observaciones_textuales:
-                obs_contexto = "Se han proporcionado observaciones TEXTUALES del asesor que sustituyen la redacción normal de áreas de oportunidad."
-                inst_criterios = "¡REGLA ESTRICTA!: ÚNICAMENTE INDICA EL NIVEL OBTENIDO con una frase extremadamente breve (ej. 'Tu desempeño alcanza un nivel aceptable'). PROHIBIDO justificar el nivel o agregar explicaciones."
-                titulo_seccion_3 = "3. **JUSTIFICACIÓN TEXTUAL DE NIVELES Y SUGERENCIA GENERAL (PÁRRAFO NUEVO INDEPENDIENTE):**"
-                inst_areas = (
+                obs_contexto = "Se han proporcionado observaciones TEXTUALES del asesor que sustituyen la redacción normal de fortalezas y áreas de mejora."
+                inst_fortalezas = (
+                    "¡REGLA ESTRICTA!: Redacta un párrafo breve (2 a 3 oraciones) que indique, en prosa natural, el nivel obtenido en cada una de las cuatro dimensiones evaluadas. "
+                    "PROHIBIDO justificar los niveles o agregar explicaciones en este párrafo."
+                )
+                inst_mejora = (
                     "¡REGLA ESTRICTA!: Escribe EXACTAMENTE esta frase introductoria:\n"
                     "'Los niveles obtenidos se asignan de esa manera debido a lo siguiente:'\n"
                     f"Y justo debajo, pega EXACTAMENTE SIN ALTERAR el siguiente texto:\n{self.pb.observaciones}\n"
-                    "Finalmente, en un párrafo breve independiente después de pegar ese texto, incluye una recomendación general invitando a revisar la redacción, ortografía, gramática y sintaxis antes de enviar sus entregas (TIENES ESTRICTAMENTE PROHIBIDO dar otro tipo de recomendaciones o hablar de finanzas)."
+                    "Después, en un párrafo nuevo e independiente, formula una o dos PREGUNTAS DE REFLEXIÓN METACOGNITIVA (por ejemplo, sobre qué paso de su procedimiento revisaría primero, "
+                    "cómo comprobaría sus resultados o qué estrategia cambiaría) derivadas ÚNICAMENTE del texto pegado y del propósito. NO repitas ni parafrasees el texto pegado."
+                )
+                inst_sugerencias = (
+                    "En un párrafo breve orienta cómo trabajar lo señalado (por ejemplo, volver a resolver el paso indicado y comprobar el resultado) apoyándote ÚNICAMENTE en el texto pegado, "
+                    "e incluye una recomendación para revisar la redacción, ortografía, gramática y sintaxis antes de enviar sus entregas."
                 )
             else:
-                obs_contexto = f"Observaciones generales del asesor para distribuir EXCLUSIVAMENTE dentro de los criterios: {self.pb.observaciones}"
-                inst_criterios = (
-                    "Redacta un párrafo breve y equilibrado (2 a 3 oraciones) para cada criterio justificando de forma objetiva el nivel asignado "
-                    "e integrando aquí las observaciones del asesor en el criterio que corresponda. "
-                    "PROHIBIDO copiar el lenguaje técnico de rúbricas y PROHIBIDO mencionar cifras, porcentajes, fórmulas ni conteos de incisos que no estén en las observaciones del asesor."
+                obs_contexto = f"Observaciones del asesor (única fuente de datos específicos del trabajo del estudiante): {self.pb.observaciones}"
+                inst_fortalezas = (
+                    "Redacta uno o dos párrafos narrativos y fluidos (SIN encabezados) que reconozcan con precisión los logros del estudiante, integrando de forma natural el nivel obtenido en cada una de las cuatro dimensiones evaluadas. "
+                    "Apóyate en las observaciones del asesor: si mencionan datos numéricos, ecuaciones, resultados o procedimientos concretos del estudiante, cítalos TAL CUAL aparecen (sin recalcular, sin corregir y sin inventar otros) "
+                    "y escribe las ecuaciones en texto plano (por ejemplo: 3x + 5 = 20), nunca en LaTeX. "
+                    "PROHIBIDO copiar el lenguaje técnico de las rúbricas."
                 )
-                titulo_seccion_3 = "3. **SUGERENCIA GENERAL (PÁRRAFO NUEVO INDEPENDIENTE):**"
-                inst_areas = (
-                    "¡REGLA ESTRICTA DE NO REPETICIÓN!: Como las observaciones del asesor YA fueron integradas dentro de los cuatro criterios anteriores, "
-                    "TIENES TERMINANTEMENTE PROHIBIDO volver a repetir, resumir, parafrasear o pegar esas observaciones en esta sección, así como volver a explicar por qué se asignaron los niveles. "
-                    "En este párrafo breve redacta ÚNICA Y EXCLUSIVAMENTE una recomendación general invitando al estudiante a revisar siempre la redacción, ortografía, gramática y sintaxis antes de enviar sus próximas entregas. "
-                    "PROHIBIDO incluir cualquier otra sugerencia o comentario adicional en este párrafo."
+                inst_mejora = (
+                    "Describe de forma clara, precisa, suficiente y asertiva las áreas de mejora basándote ESTRICTAMENTE en las observaciones del asesor, "
+                    "citando TAL CUAL los datos, resultados o ecuaciones que ahí aparezcan, sin suavizar ni cambiar su sentido. "
+                    "Al final, en un párrafo propio, formula una o dos PREGUNTAS DE REFLEXIÓN METACOGNITIVA vinculadas con esas observaciones y con el propósito "
+                    "(por ejemplo: ¿Qué paso de tu procedimiento te generó más duda y cómo podrías comprobarlo?). "
+                    "TIENES TERMINANTEMENTE PROHIBIDO repetir en otro lugar las observaciones ya integradas."
+                )
+                inst_sugerencias = (
+                    "En un párrafo orienta cómo puede trabajar el estudiante esas áreas de mejora (acciones concretas derivadas de las observaciones) "
+                    "e incluye una breve recomendación para revisar la redacción, ortografía, gramática y sintaxis antes de enviar sus entregas. PROHIBIDO hablar de finanzas o de temas no relacionados."
                 )
         else:
             obs_contexto = "Todo correcto según los niveles."
-            inst_criterios = (
-                "Redacta un párrafo breve y equilibrado (1 a 2 oraciones) para cada criterio justificando el nivel asignado en términos pedagógicos generales y naturales "
-                "(por ejemplo: 'Tu desempeño es **experto**, ya que aplicaste correctamente los procedimientos matemáticos solicitados y presentaste tus resultados con claridad'). "
-                "PROHIBIDO copiar el lenguaje técnico de rúbricas y PROHIBIDO mencionar cifras, porcentajes, fórmulas exactas o el número de incisos/solicitudes del ejercicio."
+            inst_fortalezas = (
+                "Redacta uno o dos párrafos narrativos y fluidos (SIN encabezados) que reconozcan los logros del estudiante en términos pedagógicos generales, integrando de forma natural el nivel obtenido en cada una de las cuatro dimensiones evaluadas "
+                "(por ejemplo: 'En tus procedimientos matemáticos tu desempeño es **experto**, ya que aplicaste correctamente lo solicitado'). "
+                "PROHIBIDO copiar el lenguaje técnico de rúbricas y PROHIBIDO mencionar cifras, porcentajes, fórmulas, resultados o el número de incisos, porque no tienes las observaciones del asesor."
             )
-            titulo_seccion_3 = "3. **SUGERENCIA GENERAL (PÁRRAFO NUEVO INDEPENDIENTE):**"
-            inst_areas = (
-                "En un párrafo breve, incluye ÚNICA Y EXCLUSIVAMENTE una recomendación general invitando al estudiante a revisar siempre la redacción, ortografía, gramática y sintaxis antes de enviar sus entregas. "
-                "TIENES ESTRICTAMENTE PROHIBIDO inventar áreas de oportunidad falsas o agregar sugerencias sobre otros temas."
+            inst_mejora = (
+                "NO inventes errores ni áreas de oportunidad falsas. En un párrafo propio, formula una o dos PREGUNTAS DE REFLEXIÓN METACOGNITIVA generales para consolidar lo aprendido y transferirlo "
+                "(por ejemplo: ¿Qué estrategia te resultó más útil para resolver las situaciones planteadas y en qué otra situación cotidiana podrías aplicarla? ¿Cómo comprobaste que tus resultados eran correctos?). "
+                "Si algún nivel no es experto, indica en términos generales que se puede seguir fortaleciendo para alcanzar el siguiente nivel, sin señalar errores concretos."
+            )
+            inst_sugerencias = (
+                "En un párrafo breve invita al estudiante a revisar siempre la redacción, ortografía, gramática y sintaxis antes de enviar sus entregas "
+                "y a practicar con los recursos compartidos. TIENES ESTRICTAMENTE PROHIBIDO agregar sugerencias sobre otros temas."
             )
 
         regla_experto = ""
         if es_experto_total:
-            regla_experto = "\n- ¡ATENCIÓN! CALIFICACIÓN PERFECTA (100): Mantén una justificación conversacional, equilibrada y breve (sin quedarte demasiado corto ni extenderte inventando detalles). No inventes áreas de oportunidad falsas ni cites cálculos, porcentajes o cantidades específicas del ejercicio."
+            regla_experto = "\n- ¡ATENCIÓN! CALIFICACIÓN PERFECTA (100): Mantén una redacción conversacional, equilibrada y breve. No inventes áreas de oportunidad falsas; las áreas de mejora se limitan a preguntas de reflexión."
 
-        # Recursos (omitir la categoría interna si es "Otro")
+        # Recursos (omitir la categoría interna si es "Otro") y cita en texto tomada de los datos de referencia
         rec_items = []
+        hay_citas = False
         if self.pb.actividad and self.pb.actividad.recursos:
             for r in self.pb.actividad.recursos:
                 tipo_limpio = (r.tipo or "").strip()
+                cita = _cita_en_texto(r.url)
                 if tipo_limpio and tipo_limpio.lower() != "otro":
-                    rec_items.append(f"- URL: {r.url} (Tipo: {tipo_limpio}. Propósito: {r.descripcion})\n")
+                    linea = f"- URL: {r.url} (Tipo: {tipo_limpio}. Propósito: {r.descripcion})"
                 else:
-                    rec_items.append(f"- URL: {r.url} (Propósito: {r.descripcion})\n")
+                    linea = f"- URL: {r.url} (Propósito: {r.descripcion})"
+                if cita:
+                    hay_citas = True
+                    linea += f" | CITA EN TEXTO OBLIGATORIA: {cita}"
+                rec_items.append(linea + "\n")
         rec_str = "".join(rec_items)
 
         bloque_recursos = ""
         if rec_str:
+            regla_citas = ""
+            if hay_citas:
+                regla_citas = (
+                    "Cuando un recurso traiga 'CITA EN TEXTO OBLIGATORIA', copia esa cita EXACTAMENTE como aparece (con paréntesis, autor y año) justo después de mencionar el recurso y antes de la URL. "
+                    "NO escribas la lista de referencias ni la palabra 'Referencias': el sistema la agrega automáticamente al final. "
+                )
             bloque_recursos = (
-                "\n4. **RECURSOS:**\n"
+                "\n6. **RECURSOS EDUCATIVOS DIGITALES:**\n"
                 "¡REGLA OBLIGATORIA DE SEPARACIÓN!: Redacta CADA RECURSO en su PROPIO PÁRRAFO INDEPENDIENTE, separado del siguiente por un doble salto de línea (un renglón en blanco). "
                 "ESTÁ ESTRICTAMENTE PROHIBIDO juntar dos o más recursos en un mismo párrafo. "
+                "Explica con precisión por qué el recurso será útil para reforzar lo señalado y comparte la URL completa tal como aparece. "
+                f"{regla_citas}"
                 "PROHIBIDO usar la palabra 'Recursos' como título, usar viñetas o escribir frases robóticas como 'recurso de tipo otro'. Intégralos de forma natural en prosa fluida.\n"
                 f"Recursos a incluir:\n{rec_str}"
             )
@@ -200,61 +245,61 @@ class _NormalPrompt(_BasePrompt):
             f"{recordatorio_objetivo}"
             "- ¡REGLA CRÍTICA!: NO inventes elogios irreales (ej. 'uso impecable del álgebra', 'estructuraste tu documento de manera ordenada'). Limítate a lo anterior."
         )
-        if not es_experto_total and not self.pb.observaciones_textuales:
-            ideas_apertura += "\n- Añade un conector sutil indicando que a continuación se detallan los niveles obtenidos."
 
         contexto_estricto = ""
         if self.prop_act:
             contexto_estricto = f"- Propósito oficial: {self.prop_act}\n"
+
+        num_despedida = 7 if rec_str else 6
+        despedida = self.pb.dirs.get('despedida', f'Para finalizar con tu retroalimentación nuevamente te felicito y agradezco el que hayas entregado tu "{self.n_act}".')
 
         return f"""{sys_prompt}
 
 ### DATOS DEL ALUMNO Y ENTREGABLE:
 - Estudiante: {self.pb.estudiante}
 - Entregable: "{self.n_act}"
-{contexto_estricto}- Evaluaciones (EN ORDEN ESTRICTO: Cognitivo, Actitudinal, Comunicativo, Pensamiento crítico):
+{contexto_estricto}- Niveles de desempeño asignados (solo para que los integres en prosa; NO los uses como encabezados). Orden: Cognitivo, Actitudinal, Comunicativo, Pensamiento crítico:
 {crit_str}
 - Observaciones del asesor: {obs_contexto}
 
 ### REGLAS CONTRA ALUCINACIONES (CANDADO ESTRICTO):
-1. ¡TÚ NO HAS VISTO EL ARCHIVO DEL ESTUDIANTE — PROHIBIDO CITAR DATOS, CIFRAS, CONTEOS O FÓRMULAS!: Solo conoces los niveles asignados y las observaciones del asesor. Incluso si reconoces esta actividad de Prepa en Línea-SEP por tu entrenamiento previo, tienes TERMINANTEMENTE PROHIBIDO escribir, calcular, asumir o deducir cantidades numéricas, porcentajes, resultados concretos, precios, medidas, fórmulas o conteos de incisos (por ejemplo, NUNCA escribas cosas como "ocho por ciento", "trece por ciento", "las seis solicitudes", "tablas", "144 unidades", "9(2)^(n-1)", "3n + 1", etc.) a menos que el asesor los haya escrito textualmente en sus observaciones. No afirmes detalles específicos que no te constan; mantén la redacción en términos pedagógicos generales acordes al propósito.
+1. ¡TÚ NO HAS VISTO EL ARCHIVO DEL ESTUDIANTE!: Solo conoces los niveles asignados y las observaciones del asesor. Las ÚNICAS cifras, porcentajes, resultados, fórmulas, ecuaciones o conteos de incisos que puedes escribir son los que el asesor haya escrito textualmente en sus observaciones, y debes copiarlos tal cual. Si no aparecen ahí, TIENES TERMINANTEMENTE PROHIBIDO escribir, calcular, asumir o deducir cantidades, precios, medidas o fórmulas (aunque reconozcas la actividad por tu entrenamiento previo). En ese caso mantén la redacción en términos pedagógicos generales acordes al propósito.
 2. ¡PROHIBIDO INVENTAR CONTEXTO O TEMÁTICAS AJENAS!: Tienes ESTRICTAMENTE PROHIBIDO escribir o mencionar cualquier concepto que no esté directamente en el propósito o en las observaciones del asesor. Queda TERMINANTEMENTE PROHIBIDO hablar de "finanzas", "finanzas personales", "economía", "inversiones", "presupuesto" u "optimización de gastos" si no forma parte explícita de las observaciones. NO felicites por "aclarar dudas" o "buena disposición", ni menciones extensiones en renglones que no estén en las observaciones.
-3. REGLA DE ORO DE RECOMENDACIÓN GENERAL: La frase o párrafo posterior al desglose de los niveles obtenidos (o de la observación textual) DEBE CEÑIRSE EXCLUSIVAMENTE a recomendar la revisión de redacción, ortografía, gramática y sintaxis antes de entregar.
-4. RESPETO ABSOLUTO A LAS OBSERVACIONES: PROHIBIDO suavizar, omitir o cambiar el sentido de lo indicado por el asesor. Si dice que hizo algo mal, mantén la acusación firme.
-5. DISTRIBUCIÓN DE OBSERVACIONES (SIN DUPLICAR): Si las observaciones NO son textuales, intégralas y distribúyelas ÚNICAMENTE a lo largo de los párrafos de los criterios correspondientes. TIENES ESTRICTAMENTE PROHIBIDO volver a repetirlas, resumirlas o pegarlas en un párrafo adicional después del cuarto criterio. {regla_experto}
+3. RESPETO ABSOLUTO A LAS OBSERVACIONES: PROHIBIDO suavizar, omitir o cambiar el sentido de lo indicado por el asesor. Si dice que hizo algo mal, mantén la acusación firme.
+4. SIN DUPLICAR: integra cada observación UNA sola vez; no la repitas, resumas ni pegues de nuevo en otro párrafo. {regla_experto}
+5. NARRATIVA SIN DESCRIPTORES DE RÚBRICA: Tienes TERMINANTEMENTE PROHIBIDO usar encabezados, títulos o líneas aisladas como "Criterio cognitivo", "Criterio actitudinal", "Criterio comunicativo" o "Criterio pensamiento crítico", así como transcribir los descriptores de la rúbrica. Escribe una carta narrativa y continua. Cada nivel se menciona en minúsculas y entre asteriscos dobles (ej: **experto**) dentro de una oración natural; si dos o más dimensiones tienen el mismo nivel, puedes agruparlas en una sola oración.
 6. {self.pb.dirs.get('reglas_formato', '')}
 
-### INSTRUCCIONES ESTRICTAS DE REDACCIÓN Y SECCIONES:
+### ESTRUCTURA OBLIGATORIA (CARTA NARRATIVA CON ELEMENTOS DE LA RETROALIMENTACIÓN FORMATIVA, SIN TÍTULOS):
+Separa cada párrafo con doble salto de línea. NO escribas los nombres de los elementos como títulos.
 
-1. **SALUDO Y APERTURA:**
+1. **SALUDO PERSONALIZADO:**
    Inicia EXACTAMENTE con: **Apreciable, {self.pb.estudiante}.** (Doble salto de línea después).
-   Redacta la apertura basándote en estas reglas con tus propias palabras:
+
+2. **INTRODUCCIÓN:**
+   Redacta la apertura con tus propias palabras basándote en estas reglas:
    {ideas_apertura}
 
-2. **RETROALIMENTACIÓN POR CRITERIOS:**
-   Divide la evaluación con estos nombres en negritas EN SU PROPIO RENGLÓN AISLADO:
-   **Criterio cognitivo**
-   **Criterio actitudinal**
-   **Criterio comunicativo**
-   **Criterio pensamiento crítico**
-   
-   - Menciona obligatoriamente el nivel en minúsculas y entre asteriscos dobles (ej: **experto**).
-   - {inst_criterios}
+3. **FORTALEZAS Y NIVELES OBTENIDOS:**
+   {inst_fortalezas}
 
-{titulo_seccion_3}
-   (Doble salto de línea después del último criterio. SIN TÍTULO).
-   {inst_areas}{bloque_recursos}
+4. **ÁREAS DE MEJORA Y PREGUNTAS DE REFLEXIÓN (PÁRRAFOS NUEVOS INDEPENDIENTES):**
+   {inst_mejora}
 
-4. **CIERRE EXACTO Y DESPEDIDA:**
+5. **SUGERENCIAS (PÁRRAFO NUEVO INDEPENDIENTE):**
+   {inst_sugerencias}{bloque_recursos}
+
+{num_despedida}. **DESPEDIDA Y FIRMA:**
    Copia esto tal cual, deteniéndote en la firma:
 
-{self.pb.dirs.get('despedida', f'Para finalizar con tu retroalimentación nuevamente te felicito y agradezco el que hayas entregado tu "{self.n_act}".')}
+{despedida}
 
 Me despido con esta frase de {autor_frase}: **"{texto_frase}"**.
 
 Recuerda que siempre estoy para ti al otro lado de la pantalla. Me puedes contactar por medio de los canales institucionales.
 
 {self.firma_corta}"""
+
 
 class _FormatErrorPrompt(_BasePrompt):
     """Prompt exclusivo para cuando el alumno entrega un formato incorrecto (ej. Word en lugar de PPT)."""
