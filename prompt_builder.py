@@ -120,76 +120,59 @@ class _BasePrompt:
 class _NormalPrompt(_BasePrompt):
     """Prompt exclusivo para actividades integradoras normales y proyectos.
 
-    Estructura narrativa unificada (sin encabezados de rúbrica) que cubre los ocho elementos del
-    Manual del asesor virtual (Tabla 10): saludo, introducción, fortalezas, áreas de mejora con
-    preguntas de reflexión, sugerencias, recursos educativos digitales, despedida y firma.
+    Carta narrativa que fusiona el machote unificado del asesor con el ejemplo institucional de
+    retroalimentación formativa: saludo, introducción, fortaleza, área de oportunidad (solo si hay
+    observaciones), pregunta de reflexión, invitación genérica a cuidar la escritura, recursos,
+    despedida y firma. NO menciona criterios, dimensiones, niveles ni calificaciones.
     La firma y las referencias completas las agrega Python; la IA solo escribe la cita en texto.
     """
     def build(self) -> str:
         sys_prompt = self.get_system_prompt()
-        crit_str = self.get_criterios_formateados()
-        
-        # Determinar si tiene 100 de calificación
-        es_experto_total = all("experto" in str(v.get("nivel", "") if isinstance(v, dict) else (v[0] if isinstance(v, (list, tuple)) and v else v)).lower() for k, v in self.pb.criterios_evaluados.items())
 
-        # Lógica de observaciones
-        if self.pb.observaciones:
-            if self.pb.observaciones_textuales:
-                obs_contexto = "Se han proporcionado observaciones TEXTUALES del asesor que sustituyen la redacción normal de fortalezas y áreas de mejora."
-                inst_fortalezas = (
-                    "¡REGLA ESTRICTA!: Redacta un párrafo breve (2 a 3 oraciones) que indique, en prosa natural, el nivel obtenido en cada una de las cuatro dimensiones evaluadas. "
-                    "PROHIBIDO justificar los niveles o agregar explicaciones en este párrafo."
-                )
-                inst_mejora = (
-                    "¡REGLA ESTRICTA!: Escribe EXACTAMENTE esta frase introductoria:\n"
-                    "'Los niveles obtenidos se asignan de esa manera debido a lo siguiente:'\n"
-                    f"Y justo debajo, pega EXACTAMENTE SIN ALTERAR el siguiente texto:\n{self.pb.observaciones}\n"
-                    "Después, en un párrafo nuevo e independiente, formula una o dos PREGUNTAS DE REFLEXIÓN METACOGNITIVA (por ejemplo, sobre qué paso de su procedimiento revisaría primero, "
-                    "cómo comprobaría sus resultados o qué estrategia cambiaría) derivadas ÚNICAMENTE del texto pegado y del propósito. NO repitas ni parafrasees el texto pegado."
-                )
-                inst_sugerencias = (
-                    "En un párrafo breve orienta cómo trabajar lo señalado (por ejemplo, volver a resolver el paso indicado y comprobar el resultado) apoyándote ÚNICAMENTE en el texto pegado, "
-                    "e incluye una recomendación para revisar la redacción, ortografía, gramática y sintaxis antes de enviar sus entregas."
-                )
-            else:
-                obs_contexto = f"Observaciones del asesor (única fuente de datos específicos del trabajo del estudiante): {self.pb.observaciones}"
-                inst_fortalezas = (
-                    "Redacta uno o dos párrafos narrativos y fluidos (SIN encabezados) que reconozcan con precisión los logros del estudiante, integrando de forma natural el nivel obtenido en cada una de las cuatro dimensiones evaluadas. "
-                    "Apóyate en las observaciones del asesor: si mencionan datos numéricos, ecuaciones, resultados o procedimientos concretos del estudiante, cítalos TAL CUAL aparecen (sin recalcular, sin corregir y sin inventar otros) "
-                    "y escribe las ecuaciones en texto plano (por ejemplo: 3x + 5 = 20), nunca en LaTeX. "
-                    "PROHIBIDO copiar el lenguaje técnico de las rúbricas."
-                )
-                inst_mejora = (
-                    "Describe de forma clara, precisa, suficiente y asertiva las áreas de mejora basándote ESTRICTAMENTE en las observaciones del asesor, "
-                    "citando TAL CUAL los datos, resultados o ecuaciones que ahí aparezcan, sin suavizar ni cambiar su sentido. "
-                    "Al final, en un párrafo propio, formula una o dos PREGUNTAS DE REFLEXIÓN METACOGNITIVA vinculadas con esas observaciones y con el propósito "
-                    "(por ejemplo: ¿Qué paso de tu procedimiento te generó más duda y cómo podrías comprobarlo?). "
-                    "TIENES TERMINANTEMENTE PROHIBIDO repetir en otro lugar las observaciones ya integradas."
-                )
-                inst_sugerencias = (
-                    "En un párrafo orienta cómo puede trabajar el estudiante esas áreas de mejora (acciones concretas derivadas de las observaciones) "
-                    "e incluye una breve recomendación para revisar la redacción, ortografía, gramática y sintaxis antes de enviar sus entregas. PROHIBIDO hablar de finanzas o de temas no relacionados."
-                )
+        instrucciones_act = ""
+        if self.pb.actividad and getattr(self.pb.actividad, "instrucciones", ""):
+            instrucciones_act = str(self.pb.actividad.instrucciones).strip()[:700]
+        bloque_instrucciones = ""
+        if instrucciones_act:
+            bloque_instrucciones = f"- Instrucciones de la actividad (úsalas SOLO para saber qué tipo de documento se solicitó): {instrucciones_act}\n"
+
+        if self.pb.observaciones and self.pb.observaciones_textuales:
+            obs_contexto = "Observaciones TEXTUALES del asesor (se pegan sin alterar en el párrafo de área de oportunidad)."
+            inst_fortaleza = (
+                "Inicia con 'Como fortaleza,' y en UNA o DOS oraciones reconoce únicamente que el estudiante entregó su trabajo en el tipo de documento solicitado. "
+                "NO afirmes que cumplió con todo lo solicitado y NO elogies procedimientos, cálculos ni habilidades."
+            )
+            inst_oportunidad = (
+                "¡REGLA ESTRICTA!: Escribe EXACTAMENTE esta frase introductoria:\n"
+                "'Como área de oportunidad, te comparto lo siguiente:'\n"
+                f"Y justo debajo, pega EXACTAMENTE SIN ALTERAR el siguiente texto:\n{self.pb.observaciones}\n"
+                "Después, en un párrafo nuevo e independiente, formula UNA pregunta de reflexión metacognitiva, amable y neutra (por ejemplo, sobre cómo comprobaría su resultado o qué paso revisaría primero), "
+                "derivada ÚNICAMENTE del texto pegado. NO repitas ni parafrasees el texto pegado."
+            )
+        elif self.pb.observaciones:
+            obs_contexto = f"Observaciones del asesor (única fuente de datos específicos del trabajo del estudiante): {self.pb.observaciones}"
+            inst_fortaleza = (
+                "Inicia con 'Como fortaleza,' y en UNA o DOS oraciones reconoce que el estudiante entregó su trabajo en el tipo de documento solicitado. "
+                "Si las observaciones del asesor mencionan aciertos concretos (datos, ecuaciones o resultados correctos), cítalos TAL CUAL aparecen. "
+                "NO afirmes que cumplió con todo lo solicitado y NO elogies procedimientos, cálculos ni habilidades que no estén en las observaciones."
+            )
+            inst_oportunidad = (
+                "Inicia con 'Como área de oportunidad,' y describe de forma clara, precisa y asertiva lo señalado en las observaciones del asesor, "
+                "citando TAL CUAL los datos, resultados o ecuaciones que ahí aparezcan (sin recalcular ni corregir; escribe las ecuaciones en texto plano, por ejemplo 3x + 5 = 20, nunca en LaTeX) "
+                "y sin suavizar ni cambiar su sentido. No des consejos ni indicaciones de cómo mejorar. "
+                "Después, en un párrafo nuevo e independiente, formula UNA pregunta de reflexión metacognitiva, amable y neutra, vinculada con lo señalado "
+                "(por ejemplo: ¿Cómo podrías comprobar que el resultado de este paso es correcto?). TIENES TERMINANTEMENTE PROHIBIDO repetir en otro lugar las observaciones ya integradas."
+            )
         else:
-            obs_contexto = "Todo correcto según los niveles."
-            inst_fortalezas = (
-                "Redacta uno o dos párrafos narrativos y fluidos (SIN encabezados) que reconozcan los logros del estudiante en términos pedagógicos generales, integrando de forma natural el nivel obtenido en cada una de las cuatro dimensiones evaluadas "
-                "(por ejemplo: 'En tus procedimientos matemáticos tu desempeño es **experto**, ya que aplicaste correctamente lo solicitado'). "
-                "PROHIBIDO copiar el lenguaje técnico de rúbricas y PROHIBIDO mencionar cifras, porcentajes, fórmulas, resultados o el número de incisos, porque no tienes las observaciones del asesor."
+            obs_contexto = "Sin observaciones: el trabajo cumple con todo lo solicitado."
+            inst_fortaleza = (
+                "Inicia con 'Como fortaleza,' y en UNA o DOS oraciones reconoce que el estudiante entregó su trabajo en el tipo de documento solicitado y que cumplió con todo lo solicitado en la actividad. "
+                "NO agregues elogios sobre procedimientos, cálculos, resultados ni habilidades: en este módulo los resultados son correctos o incorrectos y no hay otro margen que valorar."
             )
-            inst_mejora = (
-                "NO inventes errores ni áreas de oportunidad falsas. En un párrafo propio, formula una o dos PREGUNTAS DE REFLEXIÓN METACOGNITIVA generales para consolidar lo aprendido y transferirlo "
-                "(por ejemplo: ¿Qué estrategia te resultó más útil para resolver las situaciones planteadas y en qué otra situación cotidiana podrías aplicarla? ¿Cómo comprobaste que tus resultados eran correctos?). "
-                "Si algún nivel no es experto, indica en términos generales que se puede seguir fortaleciendo para alcanzar el siguiente nivel, sin señalar errores concretos."
+            inst_oportunidad = (
+                "NO escribas áreas de oportunidad (no hay observaciones). En un párrafo breve, formula UNA pregunta de reflexión metacognitiva general, amable y neutra, para consolidar lo aprendido "
+                "(por ejemplo: ¿Qué estrategia te resultó más útil para resolver las situaciones planteadas y en qué otra situación cotidiana podrías aplicarla?). Sin cifras ni temas ajenos."
             )
-            inst_sugerencias = (
-                "En un párrafo breve invita al estudiante a revisar siempre la redacción, ortografía, gramática y sintaxis antes de enviar sus entregas "
-                "y a practicar con los recursos compartidos. TIENES ESTRICTAMENTE PROHIBIDO agregar sugerencias sobre otros temas."
-            )
-
-        regla_experto = ""
-        if es_experto_total:
-            regla_experto = "\n- ¡ATENCIÓN! CALIFICACIÓN PERFECTA (100): Mantén una redacción conversacional, equilibrada y breve. No inventes áreas de oportunidad falsas; las áreas de mejora se limitan a preguntas de reflexión."
 
         # Recursos (omitir la categoría interna si es "Otro") y cita en texto tomada de los datos de referencia
         rec_items = []
@@ -220,7 +203,7 @@ class _NormalPrompt(_BasePrompt):
                 "\n6. **RECURSOS EDUCATIVOS DIGITALES:**\n"
                 "¡REGLA OBLIGATORIA DE SEPARACIÓN!: Redacta CADA RECURSO en su PROPIO PÁRRAFO INDEPENDIENTE, separado del siguiente por un doble salto de línea (un renglón en blanco). "
                 "ESTÁ ESTRICTAMENTE PROHIBIDO juntar dos o más recursos en un mismo párrafo. "
-                "Explica con precisión por qué el recurso será útil para reforzar lo señalado y comparte la URL completa tal como aparece. "
+                "Explica en tono cordial para qué sirve el recurso según su propósito (como material para reforzar lo visto) y comparte la URL completa tal como aparece. "
                 f"{regla_citas}"
                 "PROHIBIDO usar la palabra 'Recursos' como título, usar viñetas o escribir frases robóticas como 'recurso de tipo otro'. Intégralos de forma natural en prosa fluida.\n"
                 f"Recursos a incluir:\n{rec_str}"
@@ -241,6 +224,7 @@ class _NormalPrompt(_BasePrompt):
             recordatorio_objetivo = "- Recuerda de forma natural que el objetivo de estas actividades es poner en práctica lo aprendido en la semana, sin señalar temas (es decir, no debes escribir: El propósito de este ejercicio es aplicar los conocimientos adquiridos durante la semana sobre series, sucesiones, razones y proporciones en la resolución de problemas cotidianos.\n"
 
         ideas_apertura = (
+            "- Inicia con una frase cordial breve como 'Deseo que estés muy bien.' (puedes variarla ligeramente).\n"
             f"- Agradece la entrega de su \"{self.n_act}\" (OJO: pon exactamente el título entre comillas. Si el título ya dice 'Proyecto', NO le agregues la palabra 'actividad' antes. Ejemplo correcto: Recibí tu \"Proyecto integrador. Adelgazando costos\").\n"
             f"{recordatorio_objetivo}"
             "- ¡REGLA CRÍTICA!: NO inventes elogios irreales (ej. 'uso impecable del álgebra', 'estructuraste tu documento de manera ordenada'). Limítate a lo anterior."
@@ -258,20 +242,17 @@ class _NormalPrompt(_BasePrompt):
 ### DATOS DEL ALUMNO Y ENTREGABLE:
 - Estudiante: {self.pb.estudiante}
 - Entregable: "{self.n_act}"
-{contexto_estricto}- Niveles de desempeño asignados (solo para que los integres en prosa; NO los uses como encabezados). Orden: Cognitivo, Actitudinal, Comunicativo, Pensamiento crítico:
-{crit_str}
-- Observaciones del asesor: {obs_contexto}
+{contexto_estricto}{bloque_instrucciones}- Observaciones del asesor: {obs_contexto}
 
-### REGLAS CONTRA ALUCINACIONES (CANDADO ESTRICTO):
-1. ¡TÚ NO HAS VISTO EL ARCHIVO DEL ESTUDIANTE!: Solo conoces los niveles asignados y las observaciones del asesor. Las ÚNICAS cifras, porcentajes, resultados, fórmulas, ecuaciones o conteos de incisos que puedes escribir son los que el asesor haya escrito textualmente en sus observaciones, y debes copiarlos tal cual. Si no aparecen ahí, TIENES TERMINANTEMENTE PROHIBIDO escribir, calcular, asumir o deducir cantidades, precios, medidas o fórmulas (aunque reconozcas la actividad por tu entrenamiento previo). En ese caso mantén la redacción en términos pedagógicos generales acordes al propósito.
-2. ¡PROHIBIDO INVENTAR CONTEXTO O TEMÁTICAS AJENAS!: Tienes ESTRICTAMENTE PROHIBIDO escribir o mencionar cualquier concepto que no esté directamente en el propósito o en las observaciones del asesor. Queda TERMINANTEMENTE PROHIBIDO hablar de "finanzas", "finanzas personales", "economía", "inversiones", "presupuesto" u "optimización de gastos" si no forma parte explícita de las observaciones. NO felicites por "aclarar dudas" o "buena disposición", ni menciones extensiones en renglones que no estén en las observaciones.
-3. RESPETO ABSOLUTO A LAS OBSERVACIONES: PROHIBIDO suavizar, omitir o cambiar el sentido de lo indicado por el asesor. Si dice que hizo algo mal, mantén la acusación firme.
-4. SIN DUPLICAR: integra cada observación UNA sola vez; no la repitas, resumas ni pegues de nuevo en otro párrafo. {regla_experto}
-5. NARRATIVA SIN DESCRIPTORES DE RÚBRICA: Tienes TERMINANTEMENTE PROHIBIDO usar encabezados, títulos o líneas aisladas como "Criterio cognitivo", "Criterio actitudinal", "Criterio comunicativo" o "Criterio pensamiento crítico", así como transcribir los descriptores de la rúbrica. Escribe una carta narrativa y continua. Cada nivel se menciona en minúsculas y entre asteriscos dobles (ej: **experto**) dentro de una oración natural; si dos o más dimensiones tienen el mismo nivel, puedes agruparlas en una sola oración.
+### REGLAS INQUEBRANTABLES:
+1. PROHIBIDO MENCIONAR CRITERIOS, NIVELES O CALIFICACIONES: NO nombres en ninguna parte los criterios de la rúbrica ni sus dimensiones (cognitivo, actitudinal, comunicativo, pensamiento crítico), ni los niveles de desempeño (experto, capacitado, aceptable, aprendiz, requiere apoyo, no evaluable), ni puntajes o la calificación. Tampoco uses encabezados, títulos ni negritas para los apartados de la carta; es una carta narrativa y continua.
+2. ¡TÚ NO HAS VISTO EL ARCHIVO DEL ESTUDIANTE!: Solo conoces lo que dicen las observaciones del asesor. Las ÚNICAS cifras, resultados, fórmulas, ecuaciones o conteos de incisos que puedes escribir son los que el asesor haya escrito textualmente en sus observaciones, copiados tal cual. Si no aparecen ahí, TIENES TERMINANTEMENTE PROHIBIDO escribir, calcular, asumir o deducir cantidades, medidas o fórmulas (aunque reconozcas la actividad por tu entrenamiento previo).
+3. ¡PROHIBIDO INVENTAR CONTEXTO O TEMÁTICAS AJENAS!: NO menciones ningún concepto que no esté en el propósito o en las observaciones del asesor. Queda TERMINANTEMENTE PROHIBIDO hablar de "finanzas", "economía", "inversiones", "presupuesto" u "optimización de gastos" si no forma parte explícita de las observaciones. NO felicites por "aclarar dudas" o "buena disposición".
+4. RESPETO ABSOLUTO A LAS OBSERVACIONES: PROHIBIDO suavizar, omitir o cambiar el sentido de lo indicado por el asesor, y PROHIBIDO repetirlo en más de un párrafo.
+5. SIN CONSEJOS: TIENES ESTRICTAMENTE PROHIBIDO dar sugerencias o indicaciones de cómo mejorar el contenido del trabajo. La única invitación permitida es la genérica sobre redacción del párrafo 5.
 6. {self.pb.dirs.get('reglas_formato', '')}
 
-### ESTRUCTURA OBLIGATORIA (CARTA NARRATIVA CON ELEMENTOS DE LA RETROALIMENTACIÓN FORMATIVA, SIN TÍTULOS):
-Separa cada párrafo con doble salto de línea. NO escribas los nombres de los elementos como títulos.
+### ESTRUCTURA OBLIGATORIA (CARTA NARRATIVA, SEPARA CADA PÁRRAFO CON DOBLE SALTO DE LÍNEA):
 
 1. **SALUDO PERSONALIZADO:**
    Inicia EXACTAMENTE con: **Apreciable, {self.pb.estudiante}.** (Doble salto de línea después).
@@ -280,14 +261,14 @@ Separa cada párrafo con doble salto de línea. NO escribas los nombres de los e
    Redacta la apertura con tus propias palabras basándote en estas reglas:
    {ideas_apertura}
 
-3. **FORTALEZAS Y NIVELES OBTENIDOS:**
-   {inst_fortalezas}
+3. **FORTALEZA:**
+   {inst_fortaleza}
 
-4. **ÁREAS DE MEJORA Y PREGUNTAS DE REFLEXIÓN (PÁRRAFOS NUEVOS INDEPENDIENTES):**
-   {inst_mejora}
+4. **ÁREA DE OPORTUNIDAD Y PREGUNTA DE REFLEXIÓN:**
+   {inst_oportunidad}
 
-5. **SUGERENCIAS (PÁRRAFO NUEVO INDEPENDIENTE):**
-   {inst_sugerencias}{bloque_recursos}
+5. **INVITACIÓN A ESCRIBIR BIEN (PROHIBIDO CUALQUIER OTRA SUGERENCIA):**
+   En un párrafo breve y genérico, recuerda que la escritura es parte de nuestro día a día y que es importante revisar siempre la redacción, la ortografía, la gramática y la sintaxis antes de enviar las entregas, para que el texto sea coherente y fácil de leer.{bloque_recursos}
 
 {num_despedida}. **DESPEDIDA Y FIRMA:**
    Copia esto tal cual, deteniéndote en la firma:
