@@ -3,10 +3,32 @@
 from __future__ import annotations
 
 import re
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 import requests
+
+
+def _registrar_log(nivel: str, mensaje: str) -> None:
+    """Escribe en la tabla de logs sin interrumpir nunca la generación."""
+    try:
+        from database import DatabaseManager
+        DatabaseManager().add_log(nivel, mensaje)
+    except Exception:
+        pass
+
+
+def _nombre_modelo(model_id: str) -> str:
+    """Nombre legible del modelo (el de modelos.json) a partir de su api_id."""
+    try:
+        from database import DatabaseManager
+        for m in DatabaseManager().get_modelos():
+            if m.get("api_id") == model_id:
+                return str(m.get("nombre", model_id))
+    except Exception:
+        pass
+    return model_id
 
 
 class IAClient:
@@ -55,6 +77,17 @@ class IAClient:
         """Envía el prompt a OpenRouter con límite de tiempo real estricto y opción de salto manual."""
         if not api_key:
             raise ValueError("No se proporcionó la clave de API de OpenRouter.")
+
+        # El bot de Telegram ya registra sus propios intentos; aquí solo se registran los de la interfaz web.
+        modulo_llamador = str(sys._getframe(1).f_globals.get("__name__", ""))
+        registrar = modulo_llamador == "ui" or modulo_llamador.endswith(".ui")
+        nombre_modelo = model_id
+        estudiante = ""
+        if registrar:
+            nombre_modelo = _nombre_modelo(model_id)
+            m_est = re.search(r"- Estudiante:\s*(.+)", prompt)
+            estudiante = m_est.group(1).strip() if m_est else "Estudiante"
+            _registrar_log("INFO", f"[Web - {estudiante}] Intentando API con modelo: {nombre_modelo}")
 
         headers = {
             "Authorization": f"Bearer {api_key.strip()}",
@@ -150,5 +183,8 @@ class IAClient:
         ]
         if any(len(p) > 45 for p in palabras_sin_url):
             raise RuntimeError(f"El modelo {model_id} generó texto corrupto con palabras pegadas sin espacios y fue descartado.")
+
+        if registrar:
+            _registrar_log("INFO", f"[Web - {estudiante}] ÉXITO con {nombre_modelo}. Tiempo: {time.time() - inicio:.2f}s.")
 
         return texto_limpio

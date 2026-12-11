@@ -64,6 +64,11 @@ def get_activity_code(name: str | None) -> str:
     return "Gen"
 
 
+def limpiar_enlaces_markdown(text: str) -> str:
+    """Convierte [texto](https://url) en la URL simple para que no se dupliquen ni se rompan los enlaces."""
+    return re.sub(r"\[[^\]]*\]\((https?://[^)\s]+)\)", r"\1", text or "")
+
+
 def obtener_referencias_del_texto(text: str) -> list[str]:
     """Referencias (construidas por Python) de los recursos cuyo enlace aparece en la retroalimentación."""
     try:
@@ -75,6 +80,7 @@ def obtener_referencias_del_texto(text: str) -> list[str]:
 
 def feedback_to_moodle_html(text: str, nombre_asesor: str = "", id_asesor: str = "", grupo: str = "") -> str:
     """Genera HTML con formato estricto y anexa la firma y las referencias nativamente."""
+    text = limpiar_enlaces_markdown(text)
     text = re.sub(r"^(Apreciable,\s*[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+[.:;])\s+(.+)$", r"\1\n\n\2", text, flags=re.MULTILINE | re.IGNORECASE)
     
     lines = [line.strip() for line in text.split("\n") if line.strip()]
@@ -253,6 +259,7 @@ def docx_bytes(title: str, text: str, nombre_asesor: str = "", id_asesor: str = 
         section.left_margin = Pt(72)
         section.right_margin = Pt(72)
 
+    text = limpiar_enlaces_markdown(text)
     text = re.sub(r"^(Apreciable,\s*[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+[.:;])\s+(.+)$", r"\1\n\n\2", text, flags=re.MULTILINE | re.IGNORECASE)
     lines = text.split("\n")
 
@@ -291,6 +298,7 @@ def pdf_bytes(title: str, text: str) -> bytes:
     normal_style = ParagraphStyle("CustomNormal", parent=styles["Normal"], fontName="Helvetica", fontSize=11, leading=16.5, spaceBefore=0, spaceAfter=0, alignment=4)
     title_style = ParagraphStyle("CustomTitle", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=14, leading=18, spaceAfter=12, alignment=4)
 
+    text = limpiar_enlaces_markdown(text)
     text = re.sub(r"^(Apreciable,\s*[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+[.:;])\s+(.+)$", r"\1\n\n\2", text, flags=re.MULTILINE | re.IGNORECASE)
 
     story = []
